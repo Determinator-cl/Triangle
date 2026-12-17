@@ -5,14 +5,16 @@
 #include <vulkan/vulkan.hpp>
 
 class Application {
-	bool running;
+	bool running = false;
 	float width = 720;
 	float height = 720;
-	SDL_Window* window;
-	VkInstance vk_instance;
-	VkPhysicalDevice physical_device;
-	VkDevice device;
-	VkSurfaceKHR surface;
+	SDL_Window* window = nullptr;
+	VkInstance vk_instance = nullptr;
+	VkPhysicalDevice physical_device = nullptr;
+	VkDevice device = nullptr;
+	VkSurfaceKHR surface = nullptr;
+	uint32_t graphics_queue_family_idx = UINT32_MAX;
+	VkQueue graphics_queue = nullptr;
 	// VmaAllocator vma_allocator;
 
 	void showError(std::string);
@@ -23,7 +25,9 @@ class Application {
 				  void* p_user_data);
 	bool createVulkanInstance();
 	bool createSurface();
-	VkPhysicalDevice findPhysicalDevice();
+	bool findPhysicalDevice();
+	bool findGraphicsQueue();
+	bool createDevice();
 	bool initializeVulkan();
 
   public:

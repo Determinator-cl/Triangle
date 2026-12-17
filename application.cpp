@@ -89,14 +89,13 @@ bool Application::createSurface() {
 	return true;
 }
 
-VkPhysicalDevice Application::findPhysicalDevice() {
+bool Application::findPhysicalDevice() {
 	uint32_t physical_device_count = 0;
 	vkEnumeratePhysicalDevices(vk_instance, &physical_device_count, nullptr);
 	std::vector<VkPhysicalDevice> physical_devices(physical_device_count);
 	vkEnumeratePhysicalDevices(vk_instance, &physical_device_count,
 							   physical_devices.data());
 
-	VkPhysicalDevice physical_device = nullptr;
 	if (physical_device_count) {
 		physical_device = physical_devices[0];
 
@@ -111,7 +110,120 @@ VkPhysicalDevice Application::findPhysicalDevice() {
 		}
 	}
 
-	return physical_device;
+	if (!physical_device) {
+		return false;
+	}
+
+	return true;
+}
+
+bool Application::findGraphicsQueue() {
+	uint32_t queue_family_count = 0;
+	vkGetPhysicalDeviceQueueFamilyProperties2(physical_device,
+											  &queue_family_count, nullptr);
+	std::vector<VkQueueFamilyProperties2> queue_family_properties(
+		queue_family_count,
+		{.sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_PROPERTIES_2});
+	vkGetPhysicalDeviceQueueFamilyProperties2(
+		physical_device, &queue_family_count, queue_family_properties.data());
+
+	for (size_t curr_family_idx = 0;
+		 curr_family_idx < queue_family_properties.size(); ++curr_family_idx) {
+		VkBool32 has_present_support = VK_FALSE;
+		vkGetPhysicalDeviceSurfaceSupportKHR(physical_device, curr_family_idx,
+											 surface, &has_present_support);
+
+		if (queue_family_properties[curr_family_idx]
+					.queueFamilyProperties.queueFlags &
+				VK_QUEUE_GRAPHICS_BIT &&
+			has_present_support) {
+			graphics_queue_family_idx = curr_family_idx;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool Application::createDevice() {
+	VkPhysicalDeviceVulkan14Features supported_features_14{
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES,
+		.pNext = nullptr,
+	};
+	VkPhysicalDeviceVulkan13Features supported_features_13{
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+		.pNext = &supported_features_14,
+	};
+	VkPhysicalDeviceVulkan12Features supported_features_12{
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+		.pNext = &supported_features_13,
+	};
+	VkPhysicalDeviceFeatures2 supported_features{
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+		.pNext = &supported_features_12,
+	};
+
+	if (!supported_features_13.dynamicRendering ||
+		!supported_features_13.synchronization2 ||
+		!supported_features_12.timelineSemaphore) {
+		showError("Physical device doesn't meet the feature requirements");
+		return false;
+	}
+
+	VkPhysicalDeviceVulkan14Features features_14{
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES,
+		.pNext = nullptr,
+	};
+	VkPhysicalDeviceVulkan13Features features_13{
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+		.pNext = &features_14,
+		.synchronization2 = VK_TRUE,
+		.dynamicRendering = VK_TRUE,
+	};
+	VkPhysicalDeviceVulkan12Features features_12{
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+		.pNext = &features_13,
+		.timelineSemaphore = VK_TRUE,
+	};
+	VkPhysicalDeviceFeatures2 features{
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+		.pNext = &features_12,
+	};
+
+	std::vector<float> queue_priorities{1.0f};
+	VkDeviceQueueCreateInfo graphics_queue_create_info{
+		.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+		.queueFamilyIndex = graphics_queue_family_idx,
+		.queueCount = 1,
+		.pQueuePriorities = queue_priorities.data(),
+	};
+
+	const std::vector<const char*> device_extensions{
+		VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+
+	VkDeviceCreateInfo device_create_info{
+		.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+		.pNext = &features,
+		.queueCreateInfoCount = 1,
+		.pQueueCreateInfos = &graphics_queue_create_info,
+		.enabledExtensionCount =
+			static_cast<uint32_t>(device_extensions.size()),
+		.ppEnabledExtensionNames = device_extensions.data(),
+		.pEnabledFeatures = nullptr,
+	};
+
+	if (vkCreateDevice(physical_device, &device_create_info, nullptr,
+					   &device) != VK_SUCCESS) {
+		return false;
+	}
+
+	vkGetDeviceQueue(device, graphics_queue_family_idx, 0, &graphics_queue);
+	if (!graphics_queue) {
+		showError("Couldn't get the graphics queue");
+		return false;
+	}
+
+	return true;
 }
 
 bool Application::initializeVulkan() {
@@ -125,7 +237,7 @@ bool Application::initializeVulkan() {
 		return false;
 	}
 
-	if (physical_device = findPhysicalDevice(); !physical_device) {
+	if (!findPhysicalDevice()) {
 		showError("Unable to find an appropriate physical device");
 		return false;
 	}
@@ -134,6 +246,13 @@ bool Application::initializeVulkan() {
 		showError("Unable to find a compatible graphics queue");
 		return false;
 	}
+
+	if (!createDevice()) {
+		showError("Couldn't create the logical GPU device");
+		return false;
+	}
+
+	return true;
 }
 
 bool Application::initialize() {
